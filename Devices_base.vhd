@@ -16,6 +16,7 @@ use work.mypack.all;
 use work.cpu_archi_pack.all;
 
 entity rom is
+	generic (programme : natural := 1);
 	port (cs, oe  : in std_logic; 
 		addr : in std_logic_vector (6 downto 0);
 		data: out std_logic_vector(7 downto 0));
@@ -23,7 +24,16 @@ end rom;
 
 architecture arch_rom of rom is
 	
-	signal memoire : array_octet (127 downto 0):= Program_test2;
+	FUNCTION choix_programme (num : natural) RETURN array_octet IS
+	BEGIN
+		CASE num IS
+			WHEN 1      => RETURN Program_test1;
+			WHEN 2      => RETURN Program_test2;
+			WHEN OTHERS => RETURN Program_test3;
+		END CASE;
+	END choix_programme;
+
+	signal memoire : array_octet (127 downto 0):= choix_programme(programme);
 
 begin
 

@@ -148,7 +148,99 @@ Constant Program_test2 : array_octet(127 downto 0) := (	0 => Init_B, 1 => X"FE",
 							60 => JMP, 61 => X"00", 62 => X"00", -- saut a l'adresse 0						
 							others => NOP);
 
+
+-- saut si Z = 1 -> necessite 2 octets d'adresse a suivre
+	constant JZ : octet := X"CA";
+
+-- Programme de test de JZ
+-- valeurs attendues en ram1 (0 : "05", 1 : "22", 2 : "02" puis "01" puis "00", 3 : "33")
+-- "EE" en ram1 = mauvais saut
+
+Constant Program_test3 : array_octet(127 downto 0) := (
+						-- saut non pris
+							0 => Init_B, 1 => X"05", -- B = 05
+							2 => MOV_B_C, -- C = 05
+							3 => Init_B, 4 => X"0A", -- B = 0A
+							5 => LDAIX_BC, -- Accu = 0A, Temp = 05
+							6 => SBX_A_I, -- C = 05, Z = 0
+							7 => JZ, 8 => X"70", 9 => X"00", -- pas de saut
+							10 => MOVM_C_M, 11 => X"00", 12 => X"80", -- sauvegarde C (05) en ram1 adresse 0
+						-- saut pris
+							13 => Init_B, 14 => X"05", -- B = 05
+							15 => LDAIX_BC, -- Accu = 05, Temp = 05
+							16 => SBX_A_I, -- C = 00, Z = 1
+							17 => JZ, 18 => X"30", 19 => X"00", -- saut en 48
+							20 => Init_B, 21 => X"EE", -- non execute
+							22 => MOVM_B_M, 23 => X"01", 24 => X"80", -- non execute
+							25 => JMP, 26 => X"00", 27 => X"00",
+						-- 48
+							48 => Init_B, 49 => X"22", -- B = 22
+							50 => MOVM_B_M, 51 => X"01", 52 => X"80", -- sauvegarde B (22) en ram1 adresse 1
+						-- boucle de 3 a 0
+							53 => Init_B, 54 => X"01", -- B = 01
+							55 => LDIX_B, -- Temp = 01
+							56 => Init_B, 57 => X"03", -- B = 03
+							58 => LDAX_B, -- Accu = 03
+							59 => SUBA_I, -- Accu = Accu - 1
+							60 => STAX_B, -- B = Accu
+							61 => MOVM_B_M, 62 => X"02", 63 => X"80", -- sauvegarde Accu en ram1 adresse 2
+							64 => JZ, 65 => X"48", 66 => X"00", -- fin de boucle si 0
+							67 => JMP, 68 => X"3B", 69 => X"00", -- retour en 59
+						-- 72
+							72 => Init_B, 73 => X"33", -- B = 33
+							74 => MOVM_B_M, 75 => X"03", 76 => X"80", -- sauvegarde B (33) en ram1 adresse 3
+							77 => JMP, 78 => X"00", 79 => X"00", -- saut a l'adresse 0
+						-- 112 : erreur
+							112 => Init_B, 113 => X"EE", -- B = EE
+							114 => MOVM_B_M, 115 => X"00", 116 => X"80", -- EE en ram1 adresse 0
+							117 => JMP, 118 => X"00", 119 => X"00",
+							others => NOP);
+
+
 end cpu_archi_pack;	
+
+-- ALU
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+use work.mypack.all;
+
+package ALUpack is
+	TYPE alu_op IS (op_add, op_sub, op_and, op_or, op_xor);
+
+	FUNCTION alu (op : alu_op; a, b : octet) RETURN octet;
+
+	-- '1' si res = 0
+	FUNCTION flag_zero (res : octet) RETURN std_logic;
+end ALUpack;
+
+package body ALUpack is
+
+	FUNCTION alu (op : alu_op; a, b : octet) RETURN octet IS
+		VARIABLE res : octet;
+	BEGIN
+		CASE op IS
+			WHEN op_add => res := std_logic_vector(unsigned(a) + unsigned(b));
+			WHEN op_sub => res := std_logic_vector(unsigned(a) - unsigned(b));
+			WHEN op_and => res := a AND b;
+			WHEN op_or  => res := a OR b;
+			WHEN op_xor => res := a XOR b;
+		END CASE;
+		RETURN res;
+	END alu;
+
+	FUNCTION flag_zero (res : octet) RETURN std_logic IS
+	BEGIN
+		IF res = X"00" THEN
+			RETURN '1';
+		ELSE
+			RETURN '0';
+		END IF;
+	END flag_zero;
+
+end ALUpack;
+
+
 -- Description des fonctions de cycles lecture et écriture
 library ieee;
 use ieee.std_logic_1164.all;
@@ -174,6 +266,22 @@ package CPUpack is
 			SIGNAL INSTR: out octet; SIGNAL A: out octet; SIGNAL WR,ALE, RD, IO_M : OUT std_logic);
 
 	
+
+	PROCEDURE Attente(SIGNAL clk : IN std_logic; CONSTANT nb_cycles : IN natural);
+
+	PROCEDURE Decode(SIGNAL clk : IN std_logic);
+
+-- lecture de l'octet suivant l'instruction
+	PROCEDURE Lire_donnee(SIGNAL clk, READY : IN std_logic; VARIABLE IM : IN std_logic; 
+			SIGNAL ADR_CP : INOUT long_octet; SIGNAL AD : INOUT std_logic_vector (7 downto 0);
+			VARIABLE Donnee : OUT octet; SIGNAL A: out octet; SIGNAL WR,ALE, RD, IO_M : OUT std_logic);
+
+-- lecture des 2 octets d'adresse suivant l'instruction
+	PROCEDURE Lire_adresse(SIGNAL clk, READY : IN std_logic; VARIABLE IM : IN std_logic; 
+			SIGNAL ADR_CP : INOUT long_octet; SIGNAL AD : INOUT std_logic_vector (7 downto 0);
+			VARIABLE Adr_op : OUT long_octet; SIGNAL A: out octet; SIGNAL WR,ALE, RD, IO_M : OUT std_logic);
+
+
 end CPUpack;
 
 package body CPUpack is
@@ -281,6 +389,51 @@ package body CPUpack is
 	end Fetch;
 
 	
+
+-- Procedure d'attente
+	PROCEDURE Attente(SIGNAL clk : IN std_logic; CONSTANT nb_cycles : IN natural) is
+	begin
+		for i in 1 to nb_cycles loop
+			wait on clk until clk='1';
+		end loop;
+	end Attente;
+
+-- Procedure de Decode : retard de 2 cycles
+	PROCEDURE Decode(SIGNAL clk : IN std_logic) is
+	begin
+		Attente(clk, 2);
+	end Decode;
+
+-- Procedure de lecture d'une donnee
+	PROCEDURE Lire_donnee(SIGNAL clk, READY : IN std_logic; VARIABLE IM : IN std_logic; 
+			SIGNAL ADR_CP : INOUT long_octet; SIGNAL AD : INOUT std_logic_vector (7 downto 0);
+			VARIABLE Donnee : OUT octet; SIGNAL A: out octet; SIGNAL WR,ALE, RD, IO_M : OUT std_logic) is
+
+		variable Adr_in : long_octet;
+	begin
+		Adr_in := ADR_CP;
+		CycleRead(clk, READY , IM, Adr_in, AD, Donnee, A, WR, ALE, RD, IO_M);
+		ADR_CP <= Std_logic_vector(Unsigned(ADR_CP) + 1);
+	end Lire_donnee;
+
+-- Procedure de lecture d'une adresse (poids faibles puis poids forts)
+	PROCEDURE Lire_adresse(SIGNAL clk, READY : IN std_logic; VARIABLE IM : IN std_logic; 
+			SIGNAL ADR_CP : INOUT long_octet; SIGNAL AD : INOUT std_logic_vector (7 downto 0);
+			VARIABLE Adr_op : OUT long_octet; SIGNAL A: out octet; SIGNAL WR,ALE, RD, IO_M : OUT std_logic) is
+
+		variable Adr_in : long_octet;
+		variable Octet_lu : octet;
+	begin
+		Adr_in := ADR_CP;
+		CycleRead(clk, READY , IM, Adr_in, AD, Octet_lu, A, WR, ALE, RD, IO_M);
+		Adr_op(7 downto 0) := Octet_lu;
+		Adr_in := Std_logic_vector(Unsigned(ADR_CP) + 1);
+		CycleRead(clk, READY , IM, Adr_in, AD, Octet_lu, A, WR, ALE, RD, IO_M);
+		Adr_op(15 downto 8) := Octet_lu;
+		ADR_CP <= Std_logic_vector(Unsigned(ADR_CP) + 2);
+	end Lire_adresse;
+
+
 end CPUpack;
 
 
@@ -292,6 +445,7 @@ use work.delay_cpu_pack.all;
 use ieee.numeric_std.all;
 use work.mypack.all;
 use work.cpu_archi_pack.all;
+use work.ALUpack.all;
 
 entity CPU_archi is
 	port (clk, READY : IN std_logic; AD : INOUT std_logic_vector (7 downto 0); A: out std_logic_vector (7 downto 0); WR,ALE, RD, IO_M : OUT std_logic);
@@ -303,6 +457,9 @@ architecture read_write_arch of CPU_archi is
 		signal CP, Adr_latch : long_octet := X"0000";
 -- declaration des registres de données
 		signal B, C, Temp, Accu, RI  : octet := X"00";
+-- sortie ALU et flag Z
+		signal Sortie_ALU : octet := X"00";
+		signal Flag_Z : std_logic := '0';
 		TYPE CPU_state_type IS (Fetch, Decode, Execute);
 		signal CPU_state : CPU_state_type;
 
@@ -314,11 +471,14 @@ begin
 		variable Adr_in : std_logic_vector(15 downto 0):= "0000000000000000"; 
 		variable Data_Ram: std_logic_vector(7 downto 0):= X"FF"; 
 		variable IO: std_logic := '0'; 
+		variable Adr_op : long_octet;
+		variable Paire_BC : long_octet;
+		variable Op : alu_op;
+		variable Res : octet;
 		
 	begin
  
 -- on realise un FETCH
-	
 	
 		ALE <= '0';
 		RD <= '0';
@@ -327,15 +487,112 @@ begin
 		CPU_state <= Fetch;
 		Fetch(clk, READY , IO, CP, AD, RI, A, WR, ALE, RD, IO_M);
 
--- Doit être complete par operations Decode et Execute
--- 		CPU_state <= Decode;
-		
---		...
---		CPU_state <= Execute;
---		...
+-- DECODE
+		CPU_state <= Decode;
+		Decode(clk);
 
+-- EXECUTE
+		CPU_state <= Execute;
+
+		case RI is
+
+		-- partie 1
+		when LDAIX_BC =>
+			Accu <= B;
+			Temp <= C;
+
+		when LDAX_B =>
+			Accu <= B;
+
+		when LDIX_B =>
+			Temp <= B;
+
+		when STAX_B =>
+			B <= Accu;
+
+		when MOV_B_C =>
+			C <= B;
+
+		when MOV_C_B =>
+			B <= C;
+
+		when Init_B =>
+			Lire_donnee(clk, READY, IO, CP, AD, Data_Ram, A, WR, ALE, RD, IO_M);
+			B <= Data_Ram;
+			Data_R <= Data_Ram;
+
+		when MOVM_B_M =>
+			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
+			Data_Ram := B;
+			CycleWrite(clk, READY, IO, Adr_op, Data_Ram, AD, A, WR, ALE, RD, IO_M);
+
+		when MOVM_C_M =>
+			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
+			Data_Ram := C;
+			CycleWrite(clk, READY, IO, Adr_op, Data_Ram, AD, A, WR, ALE, RD, IO_M);
+
+		when MOVM_M_B =>
+			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
+			CycleRead(clk, READY, IO, Adr_op, AD, Data_Ram, A, WR, ALE, RD, IO_M);
+			B <= Data_Ram;
+			Data_R <= Data_Ram;
+
+		when MOVM_M_C =>
+			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
+			CycleRead(clk, READY, IO, Adr_op, AD, Data_Ram, A, WR, ALE, RD, IO_M);
+			C <= Data_Ram;
+			Data_R <= Data_Ram;
+
+		when JMP =>
+			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
+			CP <= Adr_op;
+
+		-- partie 2
+		-- B = poids forts
+		when INC_BC | DEC_BC =>
+			Paire_BC := B & C;
+			if RI = INC_BC then
+				Paire_BC := std_logic_vector(unsigned(Paire_BC) + 1);
+			else
+				Paire_BC := std_logic_vector(unsigned(Paire_BC) - 1);
+			end if;
+			B <= Paire_BC(15 downto 8);
+			C <= Paire_BC(7 downto 0);
+
+		-- resultat dans C sauf ADDA_I et SUBA_I
+		when ADX_A_I | ADDA_I | SBX_A_I | SUBA_I | AND_A_I | OR_A_I | XOR_A_I =>
+			case RI is
+				when ADX_A_I | ADDA_I => Op := op_add;
+				when SBX_A_I | SUBA_I => Op := op_sub;
+				when AND_A_I          => Op := op_and;
+				when OR_A_I           => Op := op_or;
+				when others           => Op := op_xor;
+			end case;
+			Res := alu(Op, Accu, Temp);
+			Sortie_ALU <= Res;
+			Flag_Z <= flag_zero(Res);
+			Attente(clk, 1);
+			if RI = ADDA_I or RI = SUBA_I then
+				Accu <= Sortie_ALU;
+			else
+				C <= Sortie_ALU;
+			end if;
+
+		-- partie 3
+		when JZ =>
+			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
+			if Flag_Z = '1' then
+				CP <= Adr_op;
+			end if;
+
+		-- NOP
+		when others =>
+			null;
+
+		end case;
+
+-- latence minimum de l'execution
+		Attente(clk, 2);
 
 	end process;
 end read_write_arch;
-
-
