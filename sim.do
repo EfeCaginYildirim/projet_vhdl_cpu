@@ -1,7 +1,8 @@
-# simulation du programme 3
+# simulation du projet
+# pour changer de programme : Program_test1, 2 ou 3 dans Devices_base.vhd (ROM)
 do compile.do
 
-vsim -gprogramme=3 work.test_archi_base
+vsim work.test_archi_base
 
 add wave -divider "Unite de commande"
 add wave /test_archi_base/clk
@@ -30,5 +31,5 @@ add wave -radix hex /test_archi_base/ram1/memoire
 add wave -radix hex /test_archi_base/ram2/memoire
 add wave -radix hex /test_archi_base/ram3/memoire
 
-run 71 us
+run 75 us
 wave zoom full

@@ -519,7 +519,6 @@ begin
 		when Init_B =>
 			Lire_donnee(clk, READY, IO, CP, AD, Data_Ram, A, WR, ALE, RD, IO_M);
 			B <= Data_Ram;
-			Data_R <= Data_Ram;
 
 		when MOVM_B_M =>
 			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
@@ -535,13 +534,11 @@ begin
 			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
 			CycleRead(clk, READY, IO, Adr_op, AD, Data_Ram, A, WR, ALE, RD, IO_M);
 			B <= Data_Ram;
-			Data_R <= Data_Ram;
 
 		when MOVM_M_C =>
 			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
 			CycleRead(clk, READY, IO, Adr_op, AD, Data_Ram, A, WR, ALE, RD, IO_M);
 			C <= Data_Ram;
-			Data_R <= Data_Ram;
 
 		when JMP =>
 			Lire_adresse(clk, READY, IO, CP, AD, Adr_op, A, WR, ALE, RD, IO_M);
